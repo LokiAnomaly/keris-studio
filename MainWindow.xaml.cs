@@ -8,6 +8,7 @@ public partial class MainWindow : Window
     private readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly SemaphoreSlim _gate = new(1, 1); // one conversation with the mouse at a time
     private readonly List<(int Id, Func<int?> Get, Action<int> Set)> _fields = [];
+    private ComboBox? _effect;
     private int[]? _shown; // the values the controls were filled from
 
     public MainWindow()
@@ -26,10 +27,14 @@ public partial class MainWindow : Window
         Steps(Performance, "Polling rate", Mouse.Polling, ("125 Hz", 0), ("250 Hz", 1), ("500 Hz", 2), ("1000 Hz", 3));
         Choice(Performance, "Lift-off distance", Mouse.LiftOff, ("Low", 0), ("High", 1));
         Choice(Performance, "Angle snapping", Mouse.Snapping, ("Off", 0), ("On", 1));
-        Range(Performance, "Angle tuning", Mouse.Tuning, -20, 20, 1);
+        Dots(Performance, "Angle tuning", Mouse.Tuning, -20, -10, -5, 0, 5, 10, 20);
         Choice(Lighting, "Effect", Mouse.LedMode, ("Static", 0), ("Breathing", 1), ("Color cycle", 2), ("Reactive", 4), ("Battery", 6));
         Range(Lighting, "Brightness", Mouse.Brightness, 0, 100, 1);
-        AddColor(Lighting, "Lighting color", Mouse.LedColor);
+        var colorRow = AddColor(Lighting, "Lighting color", Mouse.LedColor);
+        // color cycle (2) and battery (6) pick their own colors
+        var effect = (ComboBox)_effect!;
+        effect.SelectionChanged += (_, _) =>
+            colorRow.Visibility = effect.SelectedValue is 2 or 6 ? Visibility.Collapsed : Visibility.Visible;
         for (var i = 0; i < 4; i++)
         {
             Range(DpiPage, $"DPI stage {i + 1}", Mouse.Dpi + i, 100, 36000, 50);
@@ -37,13 +42,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private static void Row(Panel page, string label, FrameworkElement control)
+    private static DockPanel Row(Panel page, string label, FrameworkElement control)
     {
         var row = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         row.Children.Add(new TextBlock { Text = label, Width = 150, VerticalAlignment = VerticalAlignment.Center });
         System.Windows.Automation.AutomationProperties.SetName(control, label);
         row.Children.Add(control);
         page.Children.Add(row);
+        return row;
     }
 
     private void Choice(Panel page, string label, int id, params (string Name, int Value)[] options)
@@ -52,6 +58,7 @@ public partial class MainWindow : Window
         foreach (var (name, value) in options) box.Items.Add(new ComboBoxItem { Content = name, Tag = value });
         var last = 0; // kept when the mouse reports something not in the list
         Row(page, label, box);
+        if (id == Mouse.LedMode) _effect = box;
         _fields.Add((id, () => box.SelectedValue as int? ?? last, v => { last = v; box.SelectedValue = v; }));
     }
 
@@ -101,11 +108,43 @@ public partial class MainWindow : Window
         _fields.Add((id, () => int.TryParse(box.Text, out var v) ? v : null, v => box.Text = v.ToString()));
     }
 
-    private void AddColor(Panel page, string label, int id)
+    private DockPanel AddColor(Panel page, string label, int id)
     {
         var picker = new ColorPicker(label);
-        Row(page, label, picker);
+        var row = Row(page, label, picker);
         _fields.Add((id, () => picker.Value, picker.Set));
+        return row;
+    }
+
+    /// <summary>Fixed points on a line, like Armoury Crate's angle tuning.</summary>
+    private void Dots(Panel page, string label, int id, params int[] values)
+    {
+        const int cell = 48;
+        var current = 0;
+        var area = new Grid { Width = cell * values.Length, HorizontalAlignment = HorizontalAlignment.Left };
+        var line = new System.Windows.Shapes.Rectangle { Height = 2, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(cell / 2, 15, cell / 2, 0) };
+        line.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "TextFillColorSecondaryBrush");
+        area.Children.Add(line);
+        var points = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
+        var buttons = new List<RadioButton>();
+        foreach (var value in values)
+        {
+            var dot = new RadioButton { GroupName = label, MinWidth = 0, Width = 20, Height = 32, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Center };
+            System.Windows.Automation.AutomationProperties.SetName(dot, $"{label} {value}");
+            dot.Checked += (_, _) => current = value;
+            buttons.Add(dot);
+            var column = new StackPanel();
+            column.Children.Add(dot);
+            column.Children.Add(new TextBlock { Text = value.ToString(), HorizontalAlignment = HorizontalAlignment.Center });
+            points.Children.Add(column);
+        }
+        area.Children.Add(points);
+        Row(page, label, area);
+        _fields.Add((id, () => current, v =>
+        {
+            current = v; // a value between the points stays as it is, with no dot selected
+            for (var i = 0; i < values.Length; i++) buttons[i].IsChecked = values[i] == v;
+        }));
     }
 
     private bool Edited() => _shown != null && _fields.Any(f => f.Get() != _shown[f.Id]);

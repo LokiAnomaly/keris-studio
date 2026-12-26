@@ -1,6 +1,37 @@
 <Window x:Class="KerisStudio.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Keris Studio" Width="720" Height="680"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
+  <Window.Resources>
+    <Style x:Key="Tab" TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+      <Setter Property="Margin" Value="0,0,4,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Fill" CornerRadius="6" Background="Transparent" Padding="14,6,14,4">
+              <StackPanel>
+                <ContentPresenter HorizontalAlignment="Center"/>
+                <Rectangle x:Name="Pill" Height="3" Width="16" RadiusX="1.5" RadiusY="1.5" Margin="0,3,0,0"
+                           Fill="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Hidden"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Fill" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Fill" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+                <Setter TargetName="Pill" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Fill" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
   <DockPanel Margin="24,16">
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
       <Button x:Name="RefreshButton" DockPanel.Dock="Right" Content="_Refresh" Click="OnRefresh" Padding="16,4"/>
@@ -18,7 +49,7 @@
     <ListBox x:Name="Tabs" DockPanel.Dock="Top" SelectedIndex="0" SelectionChanged="OnTab" Margin="0,0,0,12"
              Background="Transparent" BorderThickness="0" AutomationProperties.Name="Pages">
       <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
-      <ListBoxItem Content="Overview" Padding="14,6"/><ListBoxItem Content="Performance" Padding="14,6"/><ListBoxItem Content="DPI" Padding="14,6"/><ListBoxItem Content="Lighting" Padding="14,6"/><ListBoxItem Content="Power" Padding="14,6"/>
+      <ListBoxItem Content="Overview" Style="{StaticResource Tab}"/><ListBoxItem Content="Performance" Style="{StaticResource Tab}"/><ListBoxItem Content="DPI" Style="{StaticResource Tab}"/><ListBoxItem Content="Lighting" Style="{StaticResource Tab}"/><ListBoxItem Content="Power" Style="{StaticResource Tab}"/>
     </ListBox>
     <Grid x:Name="Host">
       <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Cards"/></ScrollViewer>
