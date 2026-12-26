@@ -60,7 +60,6 @@ public static class Mouse
         if (changed.Length == 0) throw new IOException("Nothing to apply.");
         var (dev, omni) = Open();
         using var device = dev;
-        if (omni) throw new IOException("Changes need the USB cable for now.");
 
         var target = Values(dev, omni);
         foreach (var i in changed) target[i] = wanted[i];
@@ -106,7 +105,6 @@ public static class Mouse
     {
         var (dev, omni) = Open();
         using var device = dev;
-        if (omni) throw new IOException("Saving needs the USB cable for now.");
         Exchange(dev, omni, 0x50, 0x03);
     }
 
