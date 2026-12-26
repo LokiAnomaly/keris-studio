@@ -20,60 +20,102 @@ public partial class MainWindow : Window
 
     private void BuildEditor()
     {
-        Choice("Sleep after", Mouse.Idle, ("1 minute", 0), ("2 minutes", 1), ("3 minutes", 2), ("5 minutes", 3), ("10 minutes", 4), ("Never", 255));
-        Choice("Battery alert", Mouse.Alert, ("Never", 0), ("20%", 10), ("25%", 20), ("50%", 30));
-        Choice("Lift-off distance", Mouse.LiftOff, ("Low", 0), ("High", 1));
-        Choice("Polling rate", Mouse.Polling, ("125 Hz", 0), ("250 Hz", 1), ("500 Hz", 2), ("1000 Hz", 3));
-        Choice("Angle snapping", Mouse.Snapping, ("Off", 0), ("On", 1));
-        Number("Angle tuning (-20 to 20)", Mouse.Tuning);
-        Choice("Lighting", Mouse.LedMode, ("Static", 0), ("Breathing", 1), ("Color cycle", 2), ("Reactive", 4), ("Battery", 6));
-        Number("Brightness (0 to 100)", Mouse.Brightness);
-        Color("Lighting color (RRGGBB)", Mouse.LedColor);
+        foreach (var page in new[] { Performance, DpiPage, Lighting, Power }) page.Margin = new Thickness(0, 4, 12, 0);
+        Steps(Power, "Sleep after", Mouse.Idle, ("1 minute", 0), ("2 minutes", 1), ("3 minutes", 2), ("5 minutes", 3), ("10 minutes", 4), ("Never", 255));
+        Steps(Power, "Battery alert", Mouse.Alert, ("Never", 0), ("20%", 10), ("25%", 20), ("50%", 30));
+        Steps(Performance, "Polling rate", Mouse.Polling, ("125 Hz", 0), ("250 Hz", 1), ("500 Hz", 2), ("1000 Hz", 3));
+        Choice(Performance, "Lift-off distance", Mouse.LiftOff, ("Low", 0), ("High", 1));
+        Choice(Performance, "Angle snapping", Mouse.Snapping, ("Off", 0), ("On", 1));
+        Range(Performance, "Angle tuning", Mouse.Tuning, -20, 20, 1);
+        Choice(Lighting, "Effect", Mouse.LedMode, ("Static", 0), ("Breathing", 1), ("Color cycle", 2), ("Reactive", 4), ("Battery", 6));
+        Range(Lighting, "Brightness", Mouse.Brightness, 0, 100, 1);
+        AddColor(Lighting, "Lighting color", Mouse.LedColor);
         for (var i = 0; i < 4; i++)
         {
-            Number($"DPI stage {i + 1}", Mouse.Dpi + i);
-            Color($"Stage {i + 1} color", Mouse.DpiColor + i);
+            Range(DpiPage, $"DPI stage {i + 1}", Mouse.Dpi + i, 100, 36000, 50);
+            AddColor(DpiPage, $"Stage {i + 1} color", Mouse.DpiColor + i);
         }
     }
 
-    private void Row(string label, FrameworkElement control)
+    private static void Row(Panel page, string label, FrameworkElement control)
     {
-        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-        row.Children.Add(new TextBlock { Text = label, Width = 200, VerticalAlignment = VerticalAlignment.Center });
-        control.Width = 160;
-        control.HorizontalAlignment = HorizontalAlignment.Left;
+        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+        row.Children.Add(new TextBlock { Text = label, Width = 150, VerticalAlignment = VerticalAlignment.Center });
         System.Windows.Automation.AutomationProperties.SetName(control, label);
         row.Children.Add(control);
-        Editor.Children.Add(row);
+        page.Children.Add(row);
     }
 
-    private void Choice(string label, int id, params (string Name, int Value)[] options)
+    private void Choice(Panel page, string label, int id, params (string Name, int Value)[] options)
     {
-        var box = new ComboBox { SelectedValuePath = "Tag" };
+        var box = new ComboBox { SelectedValuePath = "Tag", Width = 180, HorizontalAlignment = HorizontalAlignment.Left };
         foreach (var (name, value) in options) box.Items.Add(new ComboBoxItem { Content = name, Tag = value });
-        Row(label, box);
-        _fields.Add((id, () => box.SelectedValue as int?, v => box.SelectedValue = v));
+        var last = 0; // kept when the mouse reports something not in the list
+        Row(page, label, box);
+        _fields.Add((id, () => box.SelectedValue as int? ?? last, v => { last = v; box.SelectedValue = v; }));
     }
 
-    private void Number(string label, int id)
+    private void Steps(Panel page, string label, int id, params (string Name, int Value)[] options)
     {
-        var box = new TextBox();
-        Row(label, box);
+        var current = options[0].Value;
+        var text = new TextBlock { Width = 90, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Text = options[0].Name };
+        var slider = new Slider { Maximum = options.Length - 1, TickFrequency = 1, IsSnapToTickEnabled = true,
+            TickPlacement = System.Windows.Controls.Primitives.TickPlacement.BottomRight, LargeChange = 1 };
+        slider.ValueChanged += (_, _) => { var o = options[(int)slider.Value]; current = o.Value; text.Text = o.Name; };
+        var panel = new DockPanel();
+        DockPanel.SetDock(text, Dock.Right);
+        panel.Children.Add(text);
+        panel.Children.Add(slider);
+        Row(page, label, panel);
+        System.Windows.Automation.AutomationProperties.SetName(slider, label);
+        _fields.Add((id, () => current, v =>
+        {
+            var index = Array.FindIndex(options, o => o.Value == v);
+            if (index >= 0) { slider.Value = index; text.Text = options[index].Name; }
+            else text.Text = $"Unknown ({v})";
+            current = v;
+        }));
+    }
+
+    private void Range(Panel page, string label, int id, int min, int max, int step)
+    {
+        var box = new TextBox { Width = 80, Margin = new Thickness(12, 0, 0, 0) };
+        var slider = new Slider { Minimum = min, Maximum = max, TickFrequency = step, IsSnapToTickEnabled = true,
+            SmallChange = step, LargeChange = step * 10, VerticalAlignment = VerticalAlignment.Center };
+        var syncing = false;
+        slider.ValueChanged += (_, _) => { if (!syncing) box.Text = ((int)Math.Round(slider.Value)).ToString(); };
+        box.TextChanged += (_, _) =>
+        {
+            if (!int.TryParse(box.Text, out var v) || v < min || v > max) return;
+            syncing = true;
+            slider.Value = v;
+            syncing = false;
+        };
+        var panel = new DockPanel();
+        DockPanel.SetDock(box, Dock.Right);
+        panel.Children.Add(box);
+        panel.Children.Add(slider);
+        Row(page, label, panel);
+        System.Windows.Automation.AutomationProperties.SetName(box, label);
+        System.Windows.Automation.AutomationProperties.SetName(slider, label);
         _fields.Add((id, () => int.TryParse(box.Text, out var v) ? v : null, v => box.Text = v.ToString()));
     }
 
-    private void Color(string label, int id)
+    private void AddColor(Panel page, string label, int id)
     {
-        var box = new TextBox { MaxLength = 6 };
-        Row(label, box);
-        _fields.Add((id, () => box.Text.Length == 6 && int.TryParse(box.Text, System.Globalization.NumberStyles.HexNumber, null, out var v) ? v : null,
-            v => box.Text = v.ToString("X6")));
+        var picker = new ColorPicker(label);
+        Row(page, label, picker);
+        _fields.Add((id, () => picker.Value, picker.Set));
     }
 
-    // An untouched unknown value (empty list choice) counts as unchanged.
-    private bool Edited() => _shown != null && _fields.Any(f => f.Get() is { } v ? v != _shown[f.Id] : IsKnown(f.Id, _shown[f.Id]));
+    private bool Edited() => _shown != null && _fields.Any(f => f.Get() != _shown[f.Id]);
 
-    private static bool IsKnown(int id, int value) => !(id == Mouse.LedMode && value is not (0 or 1 or 2 or 4 or 6));
+    private void OnTab(object sender, SelectionChangedEventArgs e)
+    {
+        if (Host == null) return; // raised while XAML is still loading
+        for (var i = 0; i < Host.Children.Count; i++)
+            Host.Children[i].Visibility = i == Tabs.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void Fill(int[] values)
     {
@@ -114,12 +156,12 @@ public partial class MainWindow : Window
         var wanted = (int[])shown.Clone();
         foreach (var f in _fields)
         {
-            if (f.Get() is { } v) wanted[f.Id] = v;
-            else if (IsKnown(f.Id, shown[f.Id]))
+            if (f.Get() is not { } v)
             {
-                Result.Text = "One of the boxes is empty or not a valid number or color.";
+                Result.Text = "One of the number boxes is empty or not a number.";
                 return;
             }
+            wanted[f.Id] = v;
         }
         await RunAsync(() => Mouse.Apply(wanted, shown), "Applied and read back. Not saved yet.");
     }

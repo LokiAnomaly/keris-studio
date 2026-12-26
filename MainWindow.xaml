@@ -15,13 +15,17 @@
       </WrapPanel>
       <TextBlock x:Name="Result" TextWrapping="Wrap" Margin="0,8,0,0"/>
     </StackPanel>
-    <TabControl>
-      <TabItem Header="Overview">
-        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Cards"/></ScrollViewer>
-      </TabItem>
-      <TabItem Header="Settings">
-        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Editor" Margin="8"/></ScrollViewer>
-      </TabItem>
-    </TabControl>
+    <ListBox x:Name="Tabs" DockPanel.Dock="Top" SelectedIndex="0" SelectionChanged="OnTab" Margin="0,0,0,12"
+             Background="Transparent" BorderThickness="0" AutomationProperties.Name="Pages">
+      <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+      <ListBoxItem Content="Overview" Padding="14,6"/><ListBoxItem Content="Performance" Padding="14,6"/><ListBoxItem Content="DPI" Padding="14,6"/><ListBoxItem Content="Lighting" Padding="14,6"/><ListBoxItem Content="Power" Padding="14,6"/>
+    </ListBox>
+    <Grid x:Name="Host">
+      <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Cards"/></ScrollViewer>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><StackPanel x:Name="Performance"/></ScrollViewer>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><StackPanel x:Name="DpiPage"/></ScrollViewer>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><StackPanel x:Name="Lighting"/></ScrollViewer>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><StackPanel x:Name="Power"/></ScrollViewer>
+    </Grid>
   </DockPanel>
 </Window>
