@@ -2,29 +2,61 @@ using System.IO;
 
 namespace KerisStudio;
 
-/// <summary>Reads the mouse. Only 0x12 (get) commands exist here.</summary>
+/// <summary>Talks to the mouse. Writes: power settings and save, as captured from Armoury Crate.</summary>
+public record Reading(List<(string, string[])> Sections, byte Idle, byte Alert);
+
 public static class Mouse
 {
-    public static List<(string, string[])> ReadAll()
+    private static (KerisHid Dev, bool Omni) Open()
     {
         var all = KerisHid.Enumerate(0x0B05).Where(d => d.UsagePage == 0xFF01).ToList();
         var info = all.FirstOrDefault(d => d.Pid == 0x1A66) ?? all.FirstOrDefault(d => d.Pid == 0x1ACE)
             ?? throw new IOException("No mouse or Omni Receiver found. Check the cable or dongle.");
-        var omni = info.Pid == 0x1ACE;
-        using var dev = KerisHid.Open(info);
+        return (KerisHid.Open(info), info.Pid == 0x1ACE);
+    }
 
-        byte[] Get(byte command, byte param = 0)
-        {
-            var request = new byte[dev.OutLen];
-            request[0] = (byte)(omni ? 3 : 0); // report ID
-            request[1] = 0x12;
-            request[2] = command;
-            request[3] = param;
-            var reply = dev.Transfer(request, 500).Skip(1).ToArray();
-            if (reply.Length < 20 || reply[0] != 0x12 || reply[1] != command)
-                throw new IOException("Unexpected reply. Move the mouse to wake it, close Armoury Crate and retry.");
-            return reply;
-        }
+    private static byte[] Exchange(KerisHid dev, bool omni, params byte[] command)
+    {
+        var request = new byte[dev.OutLen];
+        request[0] = (byte)(omni ? 3 : 0); // report ID
+        command.CopyTo(request, 1);
+        var reply = dev.Transfer(request, 500).Skip(1).ToArray();
+        if (reply.Length < 20 || reply[0] != command[0] || reply[1] != command[1])
+            throw new IOException("Unexpected reply. Move the mouse to wake it, close Armoury Crate and retry.");
+        return reply;
+    }
+
+    /// <summary>Changes the sleep timer or the battery alert. Both travel in one command,
+    /// so the other one is read first and sent back unchanged. Does not save.</summary>
+    public static void SetPower(byte? newIdle, byte? newAlert)
+    {
+        var (dev, omni) = Open();
+        using var _ = dev;
+        if (omni) throw new IOException("Changes need the USB cable for now.");
+        var now = Exchange(dev, omni, 0x12, 0x07);
+        byte idle = newIdle ?? now[5], alert = newAlert ?? now[6];
+        if (!(idle <= 4 || idle == 0xFF) || alert is not (0 or 10 or 20 or 30))
+            throw new IOException("The mouse reports a value this app does not know. Nothing was sent.");
+        Exchange(dev, omni, 0x51, 0x37, 0, 0, idle, 0, alert);
+        var after = Exchange(dev, omni, 0x12, 0x07);
+        if (after[5] != idle || after[6] != alert)
+            throw new IOException("The mouse did not take the change. Refresh to see its current values.");
+    }
+
+    /// <summary>Stores the current settings in the mouse.</summary>
+    public static void Save()
+    {
+        var (dev, omni) = Open();
+        using var _ = dev;
+        if (omni) throw new IOException("Saving needs the USB cable for now.");
+        Exchange(dev, omni, 0x50, 0x03);
+    }
+
+    public static Reading ReadAll()
+    {
+        var (dev, omni) = Open();
+        using var _ = dev;
+        byte[] Get(byte command, byte param = 0) => Exchange(dev, omni, 0x12, command, param);
 
         var profile = Get(0x00);
         var settings = Get(0x04);
@@ -57,7 +89,7 @@ public static class Mouse
             return $"{slot}: {Describe(code, type)}";
         }).ToArray();
 
-        return
+        List<(string, string[])> sections =
         [
             ("Device", [omni ? "Connected through the Omni Receiver" : "Connected by USB cable",
                 $"Mouse firmware {profile[firmware + 2]}.{profile[firmware + 1]}.{profile[firmware]}",
@@ -74,6 +106,7 @@ public static class Mouse
                 $"Brightness {led[5]}%, color #{Convert.ToHexString(led, 6, 3)}"]),
             ("Buttons", assigned),
         ];
+        return new Reading(sections, power[5], power[6]);
     }
 
     private static string Describe(byte code, byte type)
