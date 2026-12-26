@@ -2,8 +2,8 @@ using System.IO;
 
 namespace KerisStudio;
 
-/// <summary>Talks to the mouse. Writes: power settings and save, as captured from Armoury Crate.</summary>
-public record Reading(List<(string, string[])> Sections, byte Idle, byte Alert);
+/// <summary>Talks to the mouse. Writes use the commands captured from Armoury Crate.</summary>
+public record Reading(List<(string, string[])> Sections, int[] Values);
 
 public static class Mouse
 {
@@ -26,28 +26,86 @@ public static class Mouse
         return reply;
     }
 
-    /// <summary>Changes the sleep timer or the battery alert. Both travel in one command,
-    /// so the other one is read first and sent back unchanged. Does not save.</summary>
-    public static void SetPower(byte? newIdle, byte? newAlert)
+    // indexes into a settings array
+    public const int Idle = 0, Alert = 1, LiftOff = 2, Polling = 3, Snapping = 4, Tuning = 5,
+        LedMode = 6, Brightness = 7, LedColor = 8, Dpi = 9, DpiColor = 13;
+
+    private static int[] Values(KerisHid dev, bool omni)
     {
+        byte[] Get(byte command, byte param = 0) => Exchange(dev, omni, 0x12, command, param);
+        static int Rgb(byte[] b, int o) => b[o] << 16 | b[o + 1] << 8 | b[o + 2];
+        var settings = Get(0x04);
+        var dpi = Get(0x04, 2);
+        var colors = Get(0x04, 3);
+        var led = Get(0x03);
+        var calibration = Get(0x06);
+        var power = Get(0x07);
+        var v = new int[17];
+        v[Idle] = power[5]; v[Alert] = power[6]; v[LiftOff] = calibration[7];
+        v[Polling] = settings[12] & 7; v[Snapping] = settings[16];
+        v[Tuning] = (short)(settings[18] | settings[19] << 8);
+        v[LedMode] = led[4]; v[Brightness] = led[5]; v[LedColor] = Rgb(led, 6);
+        for (var i = 0; i < 4; i++)
+        {
+            v[Dpi + i] = (dpi[4 + 4 * i] | dpi[5 + 4 * i] << 8) * 50 + 50;
+            v[DpiColor + i] = Rgb(colors, 4 + 3 * i);
+        }
+        return v;
+    }
+
+    /// <summary>Sends only what differs between wanted and shown, then reads back. Does not save.</summary>
+    public static void Apply(int[] wanted, int[] shown)
+    {
+        var changed = Enumerable.Range(0, wanted.Length).Where(i => wanted[i] != shown[i]).ToArray();
+        if (changed.Length == 0) throw new IOException("Nothing to apply.");
         var (dev, omni) = Open();
-        using var _ = dev;
+        using var device = dev;
         if (omni) throw new IOException("Changes need the USB cable for now.");
-        var now = Exchange(dev, omni, 0x12, 0x07);
-        byte idle = newIdle ?? now[5], alert = newAlert ?? now[6];
-        if (!(idle <= 4 || idle == 0xFF) || alert is not (0 or 10 or 20 or 30))
-            throw new IOException("The mouse reports a value this app does not know. Nothing was sent.");
-        Exchange(dev, omni, 0x51, 0x37, 0, 0, idle, 0, alert);
-        var after = Exchange(dev, omni, 0x12, 0x07);
-        if (after[5] != idle || after[6] != alert)
-            throw new IOException("The mouse did not take the change. Refresh to see its current values.");
+
+        var target = Values(dev, omni);
+        foreach (var i in changed) target[i] = wanted[i];
+        bool Has(params int[] ids) => ids.Any(changed.Contains);
+        void Send(params byte[] command) => Exchange(dev, omni, command);
+        static byte Byte(int value) => checked((byte)value);
+
+        // Check everything before the first write.
+        if (Has(Idle, Alert) && (target[Idle] is not ((>= 0 and <= 4) or 255) || target[Alert] is not (0 or 10 or 20 or 30)))
+            throw new IOException("Unknown sleep or alert value. Nothing was sent.");
+        if (Has(Tuning) && target[Tuning] is < -20 or > 20)
+            throw new IOException("Angle tuning must be -20 to 20.");
+        if (Has(LedMode, Brightness, LedColor) && (target[LedMode] is not (0 or 1 or 2 or 4 or 6) || target[Brightness] is < 0 or > 100))
+            throw new IOException("Pick a lighting mode, with brightness 0 to 100.");
+        for (var i = 0; i < 4; i++)
+            if (Has(Dpi + i, DpiColor + i) && (target[Dpi + i] is < 100 or > 36000 || target[Dpi + i] % 50 != 0))
+                throw new IOException("DPI must be 100 to 36000 in steps of 50.");
+
+        if (Has(Idle, Alert)) Send(0x51, 0x37, 0, 0, Byte(target[Idle]), 0, Byte(target[Alert]));
+        if (Has(LiftOff)) Send(0x51, 0x35, 0xFF, 0, 0xFF, Byte(target[LiftOff]));
+        if (Has(Polling)) Send(0x51, 0x31, 4, 0, Byte(target[Polling]));
+        if (Has(Snapping)) Send(0x51, 0x31, 6, 0, Byte(target[Snapping]));
+        if (Has(Tuning)) Send(0x51, 0x31, 0x0B, 0, (byte)(target[Tuning] & 0xFF), (byte)((target[Tuning] >> 8) & 0xFF));
+        if (Has(LedMode, Brightness, LedColor))
+        {
+            var c = target[LedColor];
+            Send(0x51, 0x28, 3, 0, Byte(target[LedMode]), Byte(target[Brightness]), (byte)(c >> 16), (byte)(c >> 8), (byte)c);
+        }
+        for (var i = 0; i < 4; i++)
+        {
+            if (!Has(Dpi + i, DpiColor + i)) continue;
+            int raw = (target[Dpi + i] - 50) / 50, c = target[DpiColor + i];
+            Send(0x51, 0x31, (byte)i, 0, (byte)raw, (byte)(raw >> 8), (byte)(c >> 16), (byte)(c >> 8), (byte)c);
+        }
+
+        var after = Values(dev, omni);
+        if (changed.Any(i => after[i] != target[i]))
+            throw new IOException("The mouse did not take every change. The list shows what it has now.");
     }
 
     /// <summary>Stores the current settings in the mouse.</summary>
     public static void Save()
     {
         var (dev, omni) = Open();
-        using var _ = dev;
+        using var device = dev;
         if (omni) throw new IOException("Saving needs the USB cable for now.");
         Exchange(dev, omni, 0x50, 0x03);
     }
@@ -55,7 +113,7 @@ public static class Mouse
     public static Reading ReadAll()
     {
         var (dev, omni) = Open();
-        using var _ = dev;
+        using var device = dev;
         byte[] Get(byte command, byte param = 0) => Exchange(dev, omni, 0x12, command, param);
 
         var profile = Get(0x00);
@@ -106,7 +164,7 @@ public static class Mouse
                 $"Brightness {led[5]}%, color #{Convert.ToHexString(led, 6, 3)}"]),
             ("Buttons", assigned),
         ];
-        return new Reading(sections, power[5], power[6]);
+        return new Reading(sections, Values(dev, omni));
     }
 
     private static string Describe(byte code, byte type)

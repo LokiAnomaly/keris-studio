@@ -7,29 +7,21 @@
       <TextBlock Text="Keris AimPoint" FontSize="28" FontWeight="SemiBold"/>
     </DockPanel>
     <TextBlock x:Name="Status" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,8,0,0"/>
-    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+    <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
       <WrapPanel>
-        <TextBlock Text="Sleep after" VerticalAlignment="Center" Margin="0,0,8,0"/>
-        <ComboBox x:Name="IdleBox" Width="140" Margin="0,0,16,0" SelectedValuePath="Tag" DropDownClosed="OnPicked">
-          <ComboBoxItem Tag="0" Content="1 minute"/><ComboBoxItem Tag="1" Content="2 minutes"/>
-          <ComboBoxItem Tag="2" Content="3 minutes"/><ComboBoxItem Tag="3" Content="5 minutes"/>
-          <ComboBoxItem Tag="4" Content="10 minutes"/><ComboBoxItem Tag="255" Content="Never"/>
-        </ComboBox>
-        <TextBlock Text="Battery alert" VerticalAlignment="Center" Margin="0,0,8,0"/>
-        <ComboBox x:Name="AlertBox" Width="110" SelectedValuePath="Tag" DropDownClosed="OnPicked">
-          <ComboBoxItem Tag="0" Content="Never"/><ComboBoxItem Tag="10" Content="20%"/>
-          <ComboBoxItem Tag="20" Content="25%"/><ComboBoxItem Tag="30" Content="50%"/>
-        </ComboBox>
-      </WrapPanel>
-      <WrapPanel Margin="0,8,0,0">
         <Button Content="_Apply" Click="OnApply" Padding="16,4" Margin="0,0,8,0"/>
         <Button Content="_Save to mouse" Click="OnSave" Padding="16,4" Margin="0,0,16,0"/>
         <CheckBox x:Name="AutoBox" Content="Auto-refresh (2 s)" Click="OnAutoRefresh"/>
       </WrapPanel>
       <TextBlock x:Name="Result" TextWrapping="Wrap" Margin="0,8,0,0"/>
     </StackPanel>
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-      <StackPanel x:Name="Cards"/>
-    </ScrollViewer>
+    <TabControl>
+      <TabItem Header="Overview">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Cards"/></ScrollViewer>
+      </TabItem>
+      <TabItem Header="Settings">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Editor" Margin="8"/></ScrollViewer>
+      </TabItem>
+    </TabControl>
   </DockPanel>
 </Window>
