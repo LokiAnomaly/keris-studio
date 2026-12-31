@@ -6,13 +6,20 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Keris-Studio</AssemblyName>
     <Version>1.0.0</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <!-- Every publish for a runtime is one exe, with the native Skia and HarfBuzz libraries inside. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.2" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent2" Version="12.2.2" />
+    <AvaloniaResource Include="app.ico" />
     <!-- Shown on the About page. -->
     <EmbeddedResource Include="LICENSE" LogicalName="LICENSE" />
     <EmbeddedResource Include="THIRD-PARTY-LICENSES.txt" LogicalName="THIRD-PARTY-LICENSES.txt" />

@@ -1,7 +1,7 @@
 <Window x:Class="KerisStudio.MainWindow"
         xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Keris Studio" Width="860" Height="680" MinWidth="720" MinHeight="480"
+        Title="Keris Studio" Icon="/app.ico" Width="860" Height="680" MinWidth="720" MinHeight="480"
         TransparencyLevelHint="Mica" TransparencyBackgroundFallback="{DynamicResource WindowFallback}"
         WindowStartupLocation="CenterScreen" FontSize="14">
   <Grid ColumnDefinitions="180,*">
