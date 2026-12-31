@@ -1,11 +1,19 @@
-using System.Windows;
-using System.Windows.Controls;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace KerisStudio;
 
 public partial class MainWindow : Window
 {
-    private readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly SemaphoreSlim _gate = new(1, 1); // one conversation with the mouse at a time
     private readonly List<(int Id, Func<int?> Get, Action<int> Set)> _fields = [];
     private ComboBox? _effect;
@@ -15,13 +23,33 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         BuildEditor();
+        VersionText.Text = $"Keris Studio {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
+        Nav.SelectedIndex = 0;
         _timer.Tick += async (_, _) => { if (_gate.CurrentCount > 0) await RefreshAsync(); };
-        Loaded += async (_, _) => await RefreshAsync();
+        Loaded += OnLoaded;
+        Activated += (_, _) => Classes.Set("inactive", false);
+        Deactivated += (_, _) => Classes.Set("inactive", true);
+        Closed += (_, _) => _timer.Stop();
+    }
+
+    private async void OnLoaded(object? sender, RoutedEventArgs e)
+    {
+        await RefreshAsync();
+        if (!Program.SmokeTest) return;
+
+        // Lay out every page once, so a broken control fails the build check.
+        Licenses.IsExpanded = true;
+        for (var i = 0; i < Nav.ItemCount; i++)
+        {
+            Nav.SelectedIndex = i;
+            UpdateLayout();
+        }
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            desktop.Shutdown(0);
     }
 
     private void BuildEditor()
     {
-        foreach (var page in new[] { Performance, DpiPage, Lighting, Power }) page.Margin = new Thickness(0, 4, 12, 0);
         Steps(Power, "Sleep after", Mouse.Idle, ("1 minute", 0), ("2 minutes", 1), ("3 minutes", 2), ("5 minutes", 3), ("10 minutes", 4), ("Never", 255));
         Steps(Power, "Battery alert", Mouse.Alert, ("Never", 0), ("20%", 10), ("25%", 20), ("50%", 30));
         Steps(Performance, "Polling rate", Mouse.Polling, ("125 Hz", 0), ("250 Hz", 1), ("500 Hz", 2), ("1000 Hz", 3));
@@ -31,10 +59,9 @@ public partial class MainWindow : Window
         Choice(Lighting, "Effect", Mouse.LedMode, ("Static", 0), ("Breathing", 1), ("Color cycle", 2), ("Reactive", 4), ("Battery", 6));
         Range(Lighting, "Brightness", Mouse.Brightness, 0, 100, 1);
         var colorRow = AddColor(Lighting, "Lighting color", Mouse.LedColor);
-        // color cycle (2) and battery (6) pick their own colors
-        var effect = (ComboBox)_effect!;
-        effect.SelectionChanged += (_, _) =>
-            colorRow.Visibility = effect.SelectedValue is 2 or 6 ? Visibility.Collapsed : Visibility.Visible;
+        var effect = _effect!;
+        // list items 2 (color cycle) and 4 (battery) pick their own colors
+        effect.SelectionChanged += (_, _) => colorRow.IsVisible = effect.SelectedIndex is not (2 or 4);
         for (var i = 0; i < 4; i++)
         {
             Range(DpiPage, $"DPI stage {i + 1}", Mouse.Dpi + i, 100, 36000, 50);
@@ -42,11 +69,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private static DockPanel Row(Panel page, string label, FrameworkElement control)
+    private static DockPanel Row(Panel page, string label, Control control)
     {
         var row = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         row.Children.Add(new TextBlock { Text = label, Width = 150, VerticalAlignment = VerticalAlignment.Center });
-        System.Windows.Automation.AutomationProperties.SetName(control, label);
+        AutomationProperties.SetName(control, label);
         row.Children.Add(control);
         page.Children.Add(row);
         return row;
@@ -54,12 +81,12 @@ public partial class MainWindow : Window
 
     private void Choice(Panel page, string label, int id, params (string Name, int Value)[] options)
     {
-        var box = new ComboBox { SelectedValuePath = "Tag", Width = 180, HorizontalAlignment = HorizontalAlignment.Left };
-        foreach (var (name, value) in options) box.Items.Add(new ComboBoxItem { Content = name, Tag = value });
+        var box = new ComboBox { ItemsSource = options.Select(o => o.Name).ToArray(), Width = 180 };
         var last = 0; // kept when the mouse reports something not in the list
         Row(page, label, box);
         if (id == Mouse.LedMode) _effect = box;
-        _fields.Add((id, () => box.SelectedValue as int? ?? last, v => { last = v; box.SelectedValue = v; }));
+        _fields.Add((id, () => box.SelectedIndex >= 0 ? options[box.SelectedIndex].Value : last,
+            v => { last = v; box.SelectedIndex = Array.FindIndex(options, o => o.Value == v); }));
     }
 
     private void Steps(Panel page, string label, int id, params (string Name, int Value)[] options)
@@ -67,14 +94,14 @@ public partial class MainWindow : Window
         var current = options[0].Value;
         var text = new TextBlock { Width = 90, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Text = options[0].Name };
         var slider = new Slider { Maximum = options.Length - 1, TickFrequency = 1, IsSnapToTickEnabled = true,
-            TickPlacement = System.Windows.Controls.Primitives.TickPlacement.BottomRight, LargeChange = 1 };
+            TickPlacement = TickPlacement.BottomRight, LargeChange = 1 };
         slider.ValueChanged += (_, _) => { var o = options[(int)slider.Value]; current = o.Value; text.Text = o.Name; };
         var panel = new DockPanel();
         DockPanel.SetDock(text, Dock.Right);
         panel.Children.Add(text);
         panel.Children.Add(slider);
         Row(page, label, panel);
-        System.Windows.Automation.AutomationProperties.SetName(slider, label);
+        AutomationProperties.SetName(slider, label);
         _fields.Add((id, () => current, v =>
         {
             var index = Array.FindIndex(options, o => o.Value == v);
@@ -91,8 +118,9 @@ public partial class MainWindow : Window
             SmallChange = step, LargeChange = step * 10, VerticalAlignment = VerticalAlignment.Center };
         var syncing = false;
         slider.ValueChanged += (_, _) => { if (!syncing) box.Text = ((int)Math.Round(slider.Value)).ToString(); };
-        box.TextChanged += (_, _) =>
+        box.PropertyChanged += (_, e) =>
         {
+            if (e.Property != TextBox.TextProperty) return;
             if (!int.TryParse(box.Text, out var v) || v < min || v > max) return;
             syncing = true;
             slider.Value = v;
@@ -103,8 +131,8 @@ public partial class MainWindow : Window
         panel.Children.Add(box);
         panel.Children.Add(slider);
         Row(page, label, panel);
-        System.Windows.Automation.AutomationProperties.SetName(box, label);
-        System.Windows.Automation.AutomationProperties.SetName(slider, label);
+        AutomationProperties.SetName(box, label);
+        AutomationProperties.SetName(slider, label);
         _fields.Add((id, () => int.TryParse(box.Text, out var v) ? v : null, v => box.Text = v.ToString()));
     }
 
@@ -122,16 +150,16 @@ public partial class MainWindow : Window
         const int cell = 48;
         var current = 0;
         var area = new Grid { Width = cell * values.Length, HorizontalAlignment = HorizontalAlignment.Left };
-        var line = new System.Windows.Shapes.Rectangle { Height = 2, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(cell / 2, 15, cell / 2, 0) };
-        line.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "TextFillColorSecondaryBrush");
+        var line = new Rectangle { Height = 2, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(cell / 2, 15, cell / 2, 0) };
+        line.Classes.Add("track");
         area.Children.Add(line);
-        var points = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
+        var points = new UniformGrid { Rows = 1 };
         var buttons = new List<RadioButton>();
         foreach (var value in values)
         {
             var dot = new RadioButton { GroupName = label, MinWidth = 0, Width = 20, Height = 32, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Center };
-            System.Windows.Automation.AutomationProperties.SetName(dot, $"{label} {value}");
-            dot.Checked += (_, _) => current = value;
+            AutomationProperties.SetName(dot, $"{label} {value}");
+            dot.IsCheckedChanged += (_, _) => { if (dot.IsChecked == true) current = value; };
             buttons.Add(dot);
             var column = new StackPanel();
             column.Children.Add(dot);
@@ -149,11 +177,39 @@ public partial class MainWindow : Window
 
     private bool Edited() => _shown != null && _fields.Any(f => f.Get() != _shown[f.Id]);
 
-    private void OnTab(object sender, SelectionChangedEventArgs e)
+    private void OnNavigate(object? sender, SelectionChangedEventArgs e)
     {
-        if (Host == null) return; // raised while XAML is still loading
-        for (var i = 0; i < Host.Children.Count; i++)
-            Host.Children[i].Visibility = i == Tabs.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+        var selected = Nav.SelectedIndex;
+        if (selected < 0) return;
+        Control[] pages = [OverviewPage, PerformancePage, DpiScroll, LightingPage, PowerPage, AboutPage];
+        for (var i = 0; i < pages.Length; i++) pages[i].IsVisible = i == selected;
+        PageTitle.Text = AutomationProperties.GetName((Control)Nav.SelectedItem!);
+
+        var about = pages[selected] == AboutPage;
+        Footer.IsVisible = RefreshButton.IsVisible = !about;
+        if (about && LicenseText.ItemsSource == null)
+            LicenseText.ItemsSource = $"{ReadText("LICENSE")}\n\n{ReadText("THIRD-PARTY-LICENSES.txt")}"
+                .ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    private static string ReadText(string name)
+    {
+        using var reader = new StreamReader(typeof(MainWindow).Assembly.GetManifestResourceStream(name)!);
+        return reader.ReadToEnd();
+    }
+
+    private void OnOpenProject(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                "https://github.com/LokiAnomaly/keris-studio") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            LinkError.Text = ex.Message;
+            LinkError.IsVisible = true;
+        }
     }
 
     private void Fill(int[] values)
@@ -162,13 +218,13 @@ public partial class MainWindow : Window
         foreach (var f in _fields) f.Set(values[f.Id]);
     }
 
-    private async void OnRefresh(object sender, RoutedEventArgs e)
+    private async void OnRefresh(object? sender, RoutedEventArgs e)
     {
         _shown = null; // discard unapplied edits
         await RefreshAsync();
     }
 
-    private void OnAutoRefresh(object sender, RoutedEventArgs e) => _timer.IsEnabled = AutoBox.IsChecked == true;
+    private void OnAutoRefresh(object? sender, RoutedEventArgs e) => _timer.IsEnabled = AutoBox.IsChecked == true;
 
     private async Task RefreshAsync()
     {
@@ -189,7 +245,7 @@ public partial class MainWindow : Window
         finally { _gate.Release(); }
     }
 
-    private async void OnApply(object sender, RoutedEventArgs e)
+    private async void OnApply(object? sender, RoutedEventArgs e)
     {
         if (_shown is not { } shown) return;
         var wanted = (int[])shown.Clone();
@@ -205,7 +261,7 @@ public partial class MainWindow : Window
         await RunAsync(() => Mouse.Apply(wanted, shown), "Applied and read back. Not saved yet.");
     }
 
-    private async void OnSave(object sender, RoutedEventArgs e) =>
+    private async void OnSave(object? sender, RoutedEventArgs e) =>
         await RunAsync(Mouse.Save, "Save command accepted.");
 
     private async Task RunAsync(Action action, string done)
@@ -225,15 +281,10 @@ public partial class MainWindow : Window
     private static Border Card(string title, string[] lines)
     {
         var panel = new StackPanel();
-        panel.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+        panel.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
         foreach (var line in lines) panel.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap });
-        var card = new Border
-        {
-            Child = panel, Padding = new Thickness(16), Margin = new Thickness(0, 0, 0, 8),
-            CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
-        };
-        card.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
-        card.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+        var card = new Border { Child = panel };
+        card.Classes.Add("card");
         return card;
     }
 }

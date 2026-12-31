@@ -1,0 +1,101 @@
+<Window x:Class="KerisStudio.MainWindow"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Keris Studio" Width="860" Height="680" MinWidth="720" MinHeight="480"
+        TransparencyLevelHint="Mica" TransparencyBackgroundFallback="{DynamicResource WindowFallback}"
+        WindowStartupLocation="CenterScreen" FontSize="14">
+  <Grid ColumnDefinitions="180,*">
+    <ListBox x:Name="Nav" Margin="4,8" BorderThickness="0" Background="Transparent"
+             SelectionChanged="OnNavigate" AutomationProperties.Name="Pages">
+      <ListBoxItem Classes="nav" AutomationProperties.Name="Overview">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Classes="glyph" Text="&#xE80F;" Margin="0,0,12,0"/><TextBlock Text="Overview"/>
+        </StackPanel>
+      </ListBoxItem>
+      <ListBoxItem Classes="nav" AutomationProperties.Name="Performance">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Classes="glyph" Text="&#xE9D9;" Margin="0,0,12,0"/><TextBlock Text="Performance"/>
+        </StackPanel>
+      </ListBoxItem>
+      <ListBoxItem Classes="nav" AutomationProperties.Name="DPI">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Classes="glyph" Text="&#xE81D;" Margin="0,0,12,0"/><TextBlock Text="DPI"/>
+        </StackPanel>
+      </ListBoxItem>
+      <ListBoxItem Classes="nav" AutomationProperties.Name="Lighting">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Classes="glyph" Text="&#xE706;" Margin="0,0,12,0"/><TextBlock Text="Lighting"/>
+        </StackPanel>
+      </ListBoxItem>
+      <ListBoxItem Classes="nav" AutomationProperties.Name="Power">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Classes="glyph" Text="&#xE7E8;" Margin="0,0,12,0"/><TextBlock Text="Power"/>
+        </StackPanel>
+      </ListBoxItem>
+      <ListBoxItem Classes="nav" AutomationProperties.Name="About">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Classes="glyph" Text="&#xE946;" Margin="0,0,12,0"/><TextBlock Text="About"/>
+        </StackPanel>
+      </ListBoxItem>
+    </ListBox>
+
+    <DockPanel Grid.Column="1" Margin="24,16">
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+        <Button x:Name="RefreshButton" DockPanel.Dock="Right" Click="OnRefresh" Padding="16,4">
+          <AccessText Text="_Refresh"/>
+        </Button>
+        <TextBlock x:Name="PageTitle" Classes="page-title"/>
+      </DockPanel>
+      <StackPanel x:Name="Footer" DockPanel.Dock="Bottom" Margin="0,12,0,0">
+        <WrapPanel>
+          <Button Click="OnApply" Padding="16,4" Margin="0,0,8,0"><AccessText Text="_Apply"/></Button>
+          <Button Click="OnSave" Padding="16,4" Margin="0,0,16,0"><AccessText Text="_Save to mouse"/></Button>
+          <CheckBox x:Name="AutoBox" Content="Auto-refresh (2 s)" Click="OnAutoRefresh"/>
+        </WrapPanel>
+        <TextBlock x:Name="Result" Margin="0,8,0,0"/>
+        <TextBlock x:Name="Status" Classes="note" Margin="0,8,0,0"/>
+      </StackPanel>
+
+      <Grid>
+        <ScrollViewer x:Name="OverviewPage"><StackPanel x:Name="Cards" Margin="0,0,12,0"/></ScrollViewer>
+        <ScrollViewer x:Name="PerformancePage"><StackPanel x:Name="Performance" Margin="0,4,12,0"/></ScrollViewer>
+        <ScrollViewer x:Name="DpiScroll"><StackPanel x:Name="DpiPage" Margin="0,4,12,0"/></ScrollViewer>
+        <ScrollViewer x:Name="LightingPage"><StackPanel x:Name="Lighting" Margin="0,4,12,0"/></ScrollViewer>
+        <ScrollViewer x:Name="PowerPage"><StackPanel x:Name="Power" Margin="0,4,12,0"/></ScrollViewer>
+        <ScrollViewer x:Name="AboutPage">
+          <StackPanel Margin="0,0,12,0">
+            <Border Classes="card">
+              <StackPanel>
+                <TextBlock x:Name="VersionText" Classes="heading"/>
+                <TextBlock Classes="note" Text="Settings software for the ASUS ROG Keris AimPoint mouse."/>
+              </StackPanel>
+            </Border>
+            <Border Classes="card">
+              <StackPanel>
+                <TextBlock Classes="heading" Text="Made by Loki &#x394;&#x2207;&#x2206; (LokiAnomaly)"/>
+                <TextBlock Classes="note" Text="Open source under GPL-3.0, without any warranty. Not affiliated with or endorsed by ASUS."/>
+              </StackPanel>
+            </Border>
+            <Border Classes="card">
+              <StackPanel>
+                <TextBlock Classes="heading" Text="Project"/>
+                <TextBlock Classes="note" Margin="0,0,0,8" Text="Source code, releases and issue tracker"/>
+                <Button HorizontalAlignment="Left" Classes="accent" Click="OnOpenProject"
+                        AutomationProperties.Name="Open the project on GitHub" Content="github.com/LokiAnomaly/keris-studio"/>
+                <TextBlock x:Name="LinkError" Classes="note" Margin="0,8,0,0" IsVisible="False"/>
+              </StackPanel>
+            </Border>
+            <Expander x:Name="Licenses" Header="Read the licenses" HorizontalAlignment="Stretch">
+              <!-- One item per paragraph, virtualized: the text is thousands of lines long. -->
+              <ListBox x:Name="LicenseText" MaxHeight="400" AutomationProperties.Name="Licenses">
+                <ListBox.ItemTemplate>
+                  <DataTemplate><TextBlock Classes="note" Text="{Binding}"/></DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Expander>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </DockPanel>
+  </Grid>
+</Window>

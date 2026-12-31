@@ -1,7 +1,8 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Media;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace KerisStudio;
 
@@ -17,7 +18,7 @@ public sealed class ColorPicker : StackPanel
     public ColorPicker(string name)
     {
         var button = new Button { Content = _swatch, Padding = new Thickness(6), HorizontalAlignment = HorizontalAlignment.Left };
-        System.Windows.Automation.AutomationProperties.SetName(button, name);
+        AutomationProperties.SetName(button, name);
         var panel = new StackPanel { Width = 240 };
         var presets = new WrapPanel();
         foreach (var rgb in new[] { 0xFF0000, 0xFF8000, 0xFFFF00, 0x31FF00, 0x00FFFF, 0x003DFF, 0xC100FF, 0xFF0080, 0xFFFFFF })
@@ -31,22 +32,23 @@ public sealed class ColorPicker : StackPanel
         foreach (var (label, slider) in new[] { ("Color", _hue), ("Strength", _sat), ("Brightness", _val) })
         {
             panel.Children.Add(new TextBlock { Text = label });
-            System.Windows.Automation.AutomationProperties.SetName(slider, label);
+            AutomationProperties.SetName(slider, label);
             slider.ValueChanged += (_, _) => { if (!_syncing) Set(FromHsv(_hue.Value, _sat.Value / 100, _val.Value / 100)); };
             panel.Children.Add(slider);
         }
         // rainbow strip under the hue slider
-        var rainbow = new LinearGradientBrush { EndPoint = new Point(1, 0) };
+        var rainbow = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+        };
         for (var i = 0; i <= 6; i++) rainbow.GradientStops.Add(new GradientStop(ToColor(FromHsv(i * 60, 1, 1)), i / 6.0));
         panel.Children.Insert(3, new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = rainbow });
 
-        var card = new Border { Child = panel, Padding = new Thickness(12), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
-        card.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorSecondaryBrush");
-        card.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
-        var popup = new Popup { Child = card, PlacementTarget = button, StaysOpen = false };
-        button.Click += (_, _) => { SyncSliders(); popup.IsOpen = true; };
+        var flyout = new Flyout { Content = panel };
+        flyout.Opening += (_, _) => SyncSliders();
+        button.Flyout = flyout;
         Children.Add(button);
-        Children.Add(popup);
         Set(0);
     }
 
@@ -54,7 +56,7 @@ public sealed class ColorPicker : StackPanel
     {
         Value = rgb;
         _swatch.Background = Brush(rgb);
-        ToolTip = $"#{rgb:X6}";
+        ToolTip.SetTip(this, $"#{rgb:X6}");
     }
 
     private void SyncSliders()
