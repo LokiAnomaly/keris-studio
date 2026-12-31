@@ -15,6 +15,7 @@ Keris Studio is not affiliated with or endorsed by ASUS.
 | DPI | DPI and color for each of the 4 stages (100 to 36000, steps of 50) |
 | Lighting | Effect, brightness, color |
 | Power | Sleep timer, low battery alert |
+| Logs | Timestamped reads, writes and errors |
 | About | Version, project link, licenses |
 
 Buttons cannot be remapped.

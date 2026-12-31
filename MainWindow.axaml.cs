@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -18,14 +19,17 @@ public partial class MainWindow : Window
     private readonly List<(int Id, Func<int?> Get, Action<int> Set)> _fields = [];
     private ComboBox? _effect;
     private int[]? _shown; // the values the controls were filled from
+    private readonly ObservableCollection<string> _log = [];
+    private string? _readError; // the last failed read, so auto-refresh logs it once
 
     public MainWindow()
     {
         InitializeComponent();
         BuildEditor();
+        LogList.ItemsSource = _log;
         VersionText.Text = $"Keris Studio {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         Nav.SelectedIndex = 0;
-        _timer.Tick += async (_, _) => { if (_gate.CurrentCount > 0) await RefreshAsync(); };
+        _timer.Tick += async (_, _) => { if (_gate.CurrentCount > 0) await RefreshAsync(auto: true); };
         Loaded += OnLoaded;
         Activated += (_, _) => Classes.Set("inactive", false);
         Deactivated += (_, _) => Classes.Set("inactive", true);
@@ -50,38 +54,52 @@ public partial class MainWindow : Window
 
     private void BuildEditor()
     {
-        Steps(Power, "Sleep after", Mouse.Idle, ("1 minute", 0), ("2 minutes", 1), ("3 minutes", 2), ("5 minutes", 3), ("10 minutes", 4), ("Never", 255));
-        Steps(Power, "Battery alert", Mouse.Alert, ("Never", 0), ("20%", 10), ("25%", 20), ("50%", 30));
-        Steps(Performance, "Polling rate", Mouse.Polling, ("125 Hz", 0), ("250 Hz", 1), ("500 Hz", 2), ("1000 Hz", 3));
-        Choice(Performance, "Lift-off distance", Mouse.LiftOff, ("Low", 0), ("High", 1));
-        Choice(Performance, "Angle snapping", Mouse.Snapping, ("Off", 0), ("On", 1));
-        Dots(Performance, "Angle tuning", Mouse.Tuning, -20, -10, -5, 0, 5, 10, 20);
-        Choice(Lighting, "Effect", Mouse.LedMode, ("Static", 0), ("Breathing", 1), ("Color cycle", 2), ("Reactive", 4), ("Battery", 6));
-        Range(Lighting, "Brightness", Mouse.Brightness, 0, 100, 1);
-        var colorRow = AddColor(Lighting, "Lighting color", Mouse.LedColor);
+        Steps(Group(Power), "Sleep after", Mouse.Idle, ("1 minute", 0), ("2 minutes", 1), ("3 minutes", 2), ("5 minutes", 3), ("10 minutes", 4), ("Never", 255));
+        Steps(Group(Power), "Battery alert", Mouse.Alert, ("Never", 0), ("20%", 10), ("25%", 20), ("50%", 30));
+        Steps(Group(Performance), "Polling rate", Mouse.Polling, ("125 Hz", 0), ("250 Hz", 1), ("500 Hz", 2), ("1000 Hz", 3));
+        Choice(Group(Performance), "Lift-off distance", Mouse.LiftOff, ("Low", 0), ("High", 1));
+        Choice(Group(Performance), "Angle snapping", Mouse.Snapping, ("Off", 0), ("On", 1));
+        Dots(Group(Performance), "Angle tuning", Mouse.Tuning, -20, -10, -5, 0, 5, 10, 20);
+        Choice(Group(Lighting), "Effect", Mouse.LedMode, ("Static", 0), ("Breathing", 1), ("Color cycle", 2), ("Reactive", 4), ("Battery", 6));
+        Range(Group(Lighting), "Brightness", Mouse.Brightness, 0, 100, 1);
+        var colorGroup = Group(Lighting);
+        AddColor(colorGroup, "Lighting color", Mouse.LedColor);
+        var colorCard = (Control)colorGroup.Parent!;
         var effect = _effect!;
         // list items 2 (color cycle) and 4 (battery) pick their own colors
-        effect.SelectionChanged += (_, _) => colorRow.IsVisible = effect.SelectedIndex is not (2 or 4);
+        effect.SelectionChanged += (_, _) => colorCard.IsVisible = effect.SelectedIndex is not (2 or 4);
         for (var i = 0; i < 4; i++)
         {
-            Range(DpiPage, $"DPI stage {i + 1}", Mouse.Dpi + i, 100, 36000, 50);
-            AddColor(DpiPage, $"Stage {i + 1} color", Mouse.DpiColor + i);
+            var stage = Group(DpiPage, $"Stage {i + 1}");
+            Range(stage, "DPI", Mouse.Dpi + i, 100, 36000, 50);
+            AddColor(stage, "Color", Mouse.DpiColor + i);
         }
     }
 
-    private static DockPanel Row(Panel page, string label, Control control)
+    /// <summary>A new card on the page; rows go into the returned panel.</summary>
+    private static StackPanel Group(Panel page, string? title = null)
     {
-        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+        var panel = new StackPanel { Spacing = 8 };
+        if (title != null) panel.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold });
+        var card = new Border { Child = panel };
+        card.Classes.Add("card");
+        page.Children.Add(card);
+        return panel;
+    }
+
+    private static void Row(Panel group, string label, Control control)
+    {
+        var row = new DockPanel { MinHeight = 36 };
         row.Children.Add(new TextBlock { Text = label, Width = 150, VerticalAlignment = VerticalAlignment.Center });
         AutomationProperties.SetName(control, label);
+        control.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(control);
-        page.Children.Add(row);
-        return row;
+        group.Children.Add(row);
     }
 
     private void Choice(Panel page, string label, int id, params (string Name, int Value)[] options)
     {
-        var box = new ComboBox { ItemsSource = options.Select(o => o.Name).ToArray(), Width = 180 };
+        var box = new ComboBox { ItemsSource = options.Select(o => o.Name).ToArray(), Width = 180, HorizontalAlignment = HorizontalAlignment.Left };
         var last = 0; // kept when the mouse reports something not in the list
         Row(page, label, box);
         if (id == Mouse.LedMode) _effect = box;
@@ -113,7 +131,8 @@ public partial class MainWindow : Window
 
     private void Range(Panel page, string label, int id, int min, int max, int step)
     {
-        var box = new TextBox { Width = 80, Margin = new Thickness(12, 0, 0, 0) };
+        var box = new TextBox { Width = 72, Height = 32, MinHeight = 32, Margin = new Thickness(12, 0, 0, 0), Padding = new Thickness(8, 0),
+            VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center };
         var slider = new Slider { Minimum = min, Maximum = max, TickFrequency = step, IsSnapToTickEnabled = true,
             SmallChange = step, LargeChange = step * 10, VerticalAlignment = VerticalAlignment.Center };
         var syncing = false;
@@ -136,12 +155,11 @@ public partial class MainWindow : Window
         _fields.Add((id, () => int.TryParse(box.Text, out var v) ? v : null, v => box.Text = v.ToString()));
     }
 
-    private DockPanel AddColor(Panel page, string label, int id)
+    private void AddColor(Panel group, string label, int id)
     {
-        var picker = new ColorPicker(label);
-        var row = Row(page, label, picker);
+        var picker = new ColorPicker(label) { HorizontalAlignment = HorizontalAlignment.Left };
+        Row(group, label, picker);
         _fields.Add((id, () => picker.Value, picker.Set));
-        return row;
     }
 
     /// <summary>Fixed points on a line, like Armoury Crate's angle tuning.</summary>
@@ -181,12 +199,12 @@ public partial class MainWindow : Window
     {
         var selected = Nav.SelectedIndex;
         if (selected < 0) return;
-        Control[] pages = [OverviewPage, PerformancePage, DpiScroll, LightingPage, PowerPage, AboutPage];
+        Control[] pages = [OverviewPage, PerformancePage, DpiScroll, LightingPage, PowerPage, LogsPage, AboutPage];
         for (var i = 0; i < pages.Length; i++) pages[i].IsVisible = i == selected;
         PageTitle.Text = AutomationProperties.GetName((Control)Nav.SelectedItem!);
 
         var about = pages[selected] == AboutPage;
-        Footer.IsVisible = RefreshButton.IsVisible = !about;
+        Footer.IsVisible = RefreshButton.IsVisible = !about && pages[selected] != LogsPage;
         if (about && LicenseText.ItemsSource == null)
             LicenseText.ItemsSource = $"{ReadText("LICENSE")}\n\n{ReadText("THIRD-PARTY-LICENSES.txt")}"
                 .ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
@@ -212,6 +230,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private void Log(string message)
+    {
+        _log.Insert(0, $"{DateTime.Now:HH:mm:ss}  {message}");
+        while (_log.Count > 200) _log.RemoveAt(_log.Count - 1);
+    }
+
+    /// <summary>Logs a failure and says so next to the buttons, so it is not missed.</summary>
+    private void Fail(string message)
+    {
+        Log(message);
+        Problem.IsVisible = true;
+    }
+
+    private void OnClearLog(object? sender, RoutedEventArgs e) => _log.Clear();
+
     private void Fill(int[] values)
     {
         _shown = values;
@@ -221,12 +254,13 @@ public partial class MainWindow : Window
     private async void OnRefresh(object? sender, RoutedEventArgs e)
     {
         _shown = null; // discard unapplied edits
+        Problem.IsVisible = false;
         await RefreshAsync();
     }
 
     private void OnAutoRefresh(object? sender, RoutedEventArgs e) => _timer.IsEnabled = AutoBox.IsChecked == true;
 
-    private async Task RefreshAsync()
+    private async Task RefreshAsync(bool auto = false)
     {
         await _gate.WaitAsync();
         try
@@ -235,12 +269,15 @@ public partial class MainWindow : Window
             Cards.Children.Clear();
             foreach (var (title, lines) in reading.Sections) Cards.Children.Add(Card(title, lines));
             if (!Edited()) Fill(reading.Values);
-            Status.Text = $"Read at {DateTime.Now:T}.";
+            if (!auto || _readError != null) Log("Read the mouse.");
+            if (_readError != null) Problem.IsVisible = false;
+            _readError = null;
         }
         catch (Exception ex)
         {
             Cards.Children.Clear(); // do not leave old values on screen
-            Status.Text = ex.Message;
+            if (!auto || ex.Message != _readError) Fail(ex.Message);
+            _readError = ex.Message;
         }
         finally { _gate.Release(); }
     }
@@ -253,7 +290,7 @@ public partial class MainWindow : Window
         {
             if (f.Get() is not { } v)
             {
-                Result.Text = "One of the number boxes is empty or not a number.";
+                Fail("One of the number boxes is empty or not a number.");
                 return;
             }
             wanted[f.Id] = v;
@@ -270,12 +307,13 @@ public partial class MainWindow : Window
         try
         {
             await Task.Run(action);
-            Result.Text = done;
+            Log(done);
+            Problem.IsVisible = false;
             _shown = null;
         }
-        catch (Exception ex) { Result.Text = ex.Message; }
+        catch (Exception ex) { Fail(ex.Message); }
         finally { _gate.Release(); }
-        await RefreshAsync();
+        await RefreshAsync(auto: true); // the action is already logged
     }
 
     private static Border Card(string title, string[] lines)

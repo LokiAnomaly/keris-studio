@@ -32,6 +32,11 @@
           <TextBlock Classes="glyph" Text="&#xE7E8;" Margin="0,0,12,0"/><TextBlock Text="Power"/>
         </StackPanel>
       </ListBoxItem>
+      <ListBoxItem Classes="nav" AutomationProperties.Name="Logs">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Classes="glyph" Text="&#xE81C;" Margin="0,0,12,0"/><TextBlock Text="Logs"/>
+        </StackPanel>
+      </ListBoxItem>
       <ListBoxItem Classes="nav" AutomationProperties.Name="About">
         <StackPanel Orientation="Horizontal">
           <TextBlock Classes="glyph" Text="&#xE946;" Margin="0,0,12,0"/><TextBlock Text="About"/>
@@ -52,8 +57,7 @@
           <Button Click="OnSave" Padding="16,4" Margin="0,0,16,0"><AccessText Text="_Save to mouse"/></Button>
           <CheckBox x:Name="AutoBox" Content="Auto-refresh (2 s)" Click="OnAutoRefresh"/>
         </WrapPanel>
-        <TextBlock x:Name="Result" Margin="0,8,0,0"/>
-        <TextBlock x:Name="Status" Classes="note" Margin="0,8,0,0"/>
+        <TextBlock x:Name="Problem" Classes="note" Margin="0,8,0,0" IsVisible="False" Text="Something went wrong. See Logs."/>
       </StackPanel>
 
       <Grid>
@@ -62,6 +66,12 @@
         <ScrollViewer x:Name="DpiScroll"><StackPanel x:Name="DpiPage" Margin="0,4,12,0"/></ScrollViewer>
         <ScrollViewer x:Name="LightingPage"><StackPanel x:Name="Lighting" Margin="0,4,12,0"/></ScrollViewer>
         <ScrollViewer x:Name="PowerPage"><StackPanel x:Name="Power" Margin="0,4,12,0"/></ScrollViewer>
+        <DockPanel x:Name="LogsPage">
+          <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnClearLog" Content="Clear"/>
+          <Border Classes="card" Padding="4">
+            <ListBox x:Name="LogList" Background="Transparent" AutomationProperties.Name="Log"/>
+          </Border>
+        </DockPanel>
         <ScrollViewer x:Name="AboutPage">
           <StackPanel Margin="0,0,12,0">
             <Border Classes="card">
