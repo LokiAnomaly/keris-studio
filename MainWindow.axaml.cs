@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly List<(int Id, Func<int?> Get, Action<int> Set)> _fields = [];
     private ComboBox? _effect;
     private int[]? _shown; // the values the controls were filled from
+    private int _profile = -1; // the active onboard profile at the last read
     private readonly ObservableCollection<string> _log = [];
     private string? _readError; // the last failed read, so auto-refresh logs it once
 
@@ -27,6 +28,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         BuildEditor();
         LogList.ItemsSource = _log;
+        ProfileBox.ItemsSource = Enumerable.Range(1, 5).Select(n => $"Profile {n}").ToArray();
         VersionText.Text = $"Keris Studio {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         Nav.SelectedIndex = 0;
         _timer.Tick += async (_, _) => { if (_gate.CurrentCount > 0) await RefreshAsync(auto: true); };
@@ -57,6 +59,7 @@ public partial class MainWindow : Window
         Steps(Group(Power), "Sleep after", Mouse.Idle, ("1 minute", 0), ("2 minutes", 1), ("3 minutes", 2), ("5 minutes", 3), ("10 minutes", 4), ("Never", 255));
         Steps(Group(Power), "Battery alert", Mouse.Alert, ("Never", 0), ("20%", 10), ("25%", 20), ("50%", 30));
         Steps(Group(Performance), "Polling rate", Mouse.Polling, ("125 Hz", 0), ("250 Hz", 1), ("500 Hz", 2), ("1000 Hz", 3));
+        Steps(Group(Performance), "Debounce", Mouse.Debounce, ("12 ms", 2), ("16 ms", 3), ("20 ms", 4), ("24 ms", 5), ("28 ms", 6), ("32 ms", 7));
         Choice(Group(Performance), "Lift-off distance", Mouse.LiftOff, ("Low", 0), ("High", 1));
         Choice(Group(Performance), "Angle snapping", Mouse.Snapping, ("Off", 0), ("On", 1));
         Dots(Group(Performance), "Angle tuning", Mouse.Tuning, -20, -10, -5, 0, 5, 10, 20);
@@ -269,6 +272,10 @@ public partial class MainWindow : Window
             Cards.Children.Clear();
             foreach (var (title, lines) in reading.Sections) Cards.Children.Add(Card(title, lines));
             if (!Edited()) Fill(reading.Values);
+            // keep a profile the user has picked but not switched to yet
+            if (ProfileBox.SelectedIndex < 0 || ProfileBox.SelectedIndex == _profile)
+                ProfileBox.SelectedIndex = reading.Profile < 5 ? reading.Profile : -1;
+            _profile = reading.Profile;
             if (!auto || _readError != null) Log("Read the mouse.");
             if (_readError != null) Problem.IsVisible = false;
             _readError = null;
@@ -300,6 +307,18 @@ public partial class MainWindow : Window
 
     private async void OnSave(object? sender, RoutedEventArgs e) =>
         await RunAsync(Mouse.Save, "Save command accepted.");
+
+    private async void OnSwitchProfile(object? sender, RoutedEventArgs e)
+    {
+        var profile = ProfileBox.SelectedIndex;
+        if (profile < 0 || profile == _profile) return;
+        if (Edited())
+        {
+            Fail("Apply or Refresh your edits before switching profile.");
+            return;
+        }
+        await RunAsync(() => Mouse.SwitchProfile(profile), $"Switched to profile {profile + 1}.");
+    }
 
     private async Task RunAsync(Action action, string done)
     {

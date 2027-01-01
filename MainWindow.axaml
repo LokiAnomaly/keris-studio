@@ -61,7 +61,17 @@
       </StackPanel>
 
       <Grid>
-        <ScrollViewer x:Name="OverviewPage"><StackPanel x:Name="Cards" Margin="0,0,12,0"/></ScrollViewer>
+        <ScrollViewer x:Name="OverviewPage">
+          <StackPanel Margin="0,0,12,0">
+            <Border Classes="card">
+              <WrapPanel>
+                <ComboBox x:Name="ProfileBox" Width="180" Margin="0,0,8,0" AutomationProperties.Name="Onboard profile"/>
+                <Button Click="OnSwitchProfile" Content="Switch profile"/>
+              </WrapPanel>
+            </Border>
+            <StackPanel x:Name="Cards"/>
+          </StackPanel>
+        </ScrollViewer>
         <ScrollViewer x:Name="PerformancePage"><StackPanel x:Name="Performance" Margin="0,4,12,0"/></ScrollViewer>
         <ScrollViewer x:Name="DpiScroll"><StackPanel x:Name="DpiPage" Margin="0,4,12,0"/></ScrollViewer>
         <ScrollViewer x:Name="LightingPage"><StackPanel x:Name="Lighting" Margin="0,4,12,0"/></ScrollViewer>

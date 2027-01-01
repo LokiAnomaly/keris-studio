@@ -2,17 +2,19 @@ using System.IO;
 
 namespace KerisStudio;
 
-/// <summary>Talks to the mouse. Writes use the commands captured from Armoury Crate.</summary>
-public record Reading(List<(string, string[])> Sections, int[] Values);
+/// <summary>Talks to the mouse. Writes use the commands captured from Armoury Crate;
+/// debounce and profile switching follow G-Helper (GPL-3.0, github.com/seerge/g-helper).</summary>
+public record Reading(List<(string, string[])> Sections, int[] Values, int Profile);
 
 public static class Mouse
 {
-    private static (KerisHid Dev, bool Omni) Open()
+    private static (KerisHid Dev, bool Omni, int Pid) Open()
     {
         var all = KerisHid.Enumerate(0x0B05).Where(d => d.UsagePage == 0xFF01).ToList();
         var info = all.FirstOrDefault(d => d.Pid == 0x1A66) ?? all.FirstOrDefault(d => d.Pid == 0x1ACE)
-            ?? throw new IOException("No mouse or Omni Receiver found. Check the cable or dongle.");
-        return (KerisHid.Open(info), info.Pid == 0x1ACE);
+            ?? all.FirstOrDefault(d => d.Pid == 0x1A68) // 2.4 GHz dongle, untested
+            ?? throw new IOException("No mouse or receiver found. Check the cable or dongle.");
+        return (KerisHid.Open(info), info.Pid == 0x1ACE, info.Pid);
     }
 
     private static byte[] Exchange(KerisHid dev, bool omni, params byte[] command)
@@ -28,7 +30,7 @@ public static class Mouse
 
     // indexes into a settings array
     public const int Idle = 0, Alert = 1, LiftOff = 2, Polling = 3, Snapping = 4, Tuning = 5,
-        LedMode = 6, Brightness = 7, LedColor = 8, Dpi = 9, DpiColor = 13;
+        LedMode = 6, Brightness = 7, LedColor = 8, Dpi = 9, DpiColor = 13, Debounce = 17;
 
     private static int[] Values(KerisHid dev, bool omni)
     {
@@ -40,7 +42,8 @@ public static class Mouse
         var led = Get(0x03);
         var calibration = Get(0x06);
         var power = Get(0x07);
-        var v = new int[17];
+        var v = new int[18];
+        v[Debounce] = settings[14];
         v[Idle] = power[5]; v[Alert] = power[6]; v[LiftOff] = calibration[7];
         v[Polling] = settings[12] & 7; v[Snapping] = settings[16];
         v[Tuning] = (short)(settings[18] | settings[19] << 8);
@@ -58,7 +61,7 @@ public static class Mouse
     {
         var changed = Enumerable.Range(0, wanted.Length).Where(i => wanted[i] != shown[i]).ToArray();
         if (changed.Length == 0) throw new IOException("Nothing to apply.");
-        var (dev, omni) = Open();
+        var (dev, omni, _) = Open();
         using var device = dev;
 
         var target = Values(dev, omni);
@@ -74,6 +77,8 @@ public static class Mouse
             throw new IOException("Angle tuning must be -20 to 20.");
         if (Has(LedMode, Brightness, LedColor) && (target[LedMode] is not (0 or 1 or 2 or 4 or 6) || target[Brightness] is < 0 or > 100))
             throw new IOException("Pick a lighting mode, with brightness 0 to 100.");
+        if (Has(Debounce) && target[Debounce] is < 2 or > 7)
+            throw new IOException("Debounce must be 12 to 32 ms.");
         for (var i = 0; i < 4; i++)
             if (Has(Dpi + i, DpiColor + i) && (target[Dpi + i] is < 100 or > 36000 || target[Dpi + i] % 50 != 0))
                 throw new IOException("DPI must be 100 to 36000 in steps of 50.");
@@ -81,6 +86,7 @@ public static class Mouse
         if (Has(Idle, Alert)) Send(0x51, 0x37, 0, 0, Byte(target[Idle]), 0, Byte(target[Alert]));
         if (Has(LiftOff)) Send(0x51, 0x35, 0xFF, 0, 0xFF, Byte(target[LiftOff]));
         if (Has(Polling)) Send(0x51, 0x31, 4, 0, Byte(target[Polling]));
+        if (Has(Debounce)) Send(0x51, 0x31, 5, 0, Byte(target[Debounce]));
         if (Has(Snapping)) Send(0x51, 0x31, 6, 0, Byte(target[Snapping]));
         if (Has(Tuning)) Send(0x51, 0x31, 0x0B, 0, (byte)(target[Tuning] & 0xFF), (byte)((target[Tuning] >> 8) & 0xFF));
         if (Has(LedMode, Brightness, LedColor))
@@ -103,14 +109,25 @@ public static class Mouse
     /// <summary>Stores the current settings in the mouse.</summary>
     public static void Save()
     {
-        var (dev, omni) = Open();
+        var (dev, omni, _) = Open();
         using var device = dev;
         Exchange(dev, omni, 0x50, 0x03);
     }
 
+    /// <summary>Makes another onboard profile (0 to 4) active. Does not save.</summary>
+    public static void SwitchProfile(int profile)
+    {
+        if (profile is < 0 or > 4) throw new IOException("Profile must be 1 to 5.");
+        var (dev, omni, _) = Open();
+        using var device = dev;
+        Exchange(dev, omni, 0x50, 0x02, (byte)profile);
+        if (Exchange(dev, omni, 0x12, 0x00)[10] != profile)
+            throw new IOException("The mouse did not switch profile.");
+    }
+
     public static Reading ReadAll()
     {
-        var (dev, omni) = Open();
+        var (dev, omni, pid) = Open();
         using var device = dev;
         byte[] Get(byte command, byte param = 0) => Exchange(dev, omni, 0x12, command, param);
 
@@ -147,8 +164,9 @@ public static class Mouse
 
         List<(string, string[])> sections =
         [
-            ("Device", [omni ? "Connected through the Omni Receiver" : "Connected by USB cable",
-                $"Mouse firmware {profile[firmware + 2]}.{profile[firmware + 1]}.{profile[firmware]}",
+            ("Device", [omni ? "Connected through the Omni Receiver" : pid == 0x1A68 ? "Connected through the 2.4 GHz dongle" : "Connected by USB cable",
+                pid == 0x1A68 ? "Mouse firmware: not read on this dongle"
+                    : $"Mouse firmware {profile[firmware + 2]}.{profile[firmware + 1]}.{profile[firmware]}",
                 $"Profile {profile[10] + 1}"]),
             ("Power", [$"Battery {power[4]}%{(power[9] != 0 ? ", charging" : "")}",
                 $"Sleep after: {idle}", $"Low battery alert: {alert}"]),
@@ -162,7 +180,7 @@ public static class Mouse
                 $"Brightness {led[5]}%, color #{Convert.ToHexString(led, 6, 3)}"]),
             ("Buttons", assigned),
         ];
-        return new Reading(sections, Values(dev, omni));
+        return new Reading(sections, Values(dev, omni), profile[10]);
     }
 
     private static string Describe(byte code, byte type)

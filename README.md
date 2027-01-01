@@ -10,8 +10,8 @@ Keris Studio is not affiliated with or endorsed by ASUS.
 
 | Page | What it does |
 |---|---|
-| Overview | Connection, firmware, profile, battery, DPI stages, performance, lighting and button assignments (read only) |
-| Performance | Polling rate, lift-off distance, angle snapping, angle tuning |
+| Overview | Switch onboard profile; connection, firmware, profile, battery, DPI stages, performance, lighting and button assignments (read only) |
+| Performance | Polling rate, debounce, lift-off distance, angle snapping, angle tuning |
 | DPI | DPI and color for each of the 4 stages (100 to 36000, steps of 50) |
 | Lighting | Effect, brightness, color |
 | Power | Sleep timer, low battery alert |
@@ -28,7 +28,7 @@ Buttons cannot be remapped.
 
 **Apply** sends only what you changed and reads it back. **Save to mouse** stores the current settings in the mouse. **Refresh** reads the mouse again and discards unapplied edits.
 
-The write commands were captured from Armoury Crate. Use at your own risk.
+The write commands were captured from Armoury Crate, except debounce and profile switching, which follow [G-Helper](https://github.com/seerge/g-helper). The 2.4 GHz dongle (`1A68`) is untested. Use at your own risk.
 
 ## Troubleshooting
 
