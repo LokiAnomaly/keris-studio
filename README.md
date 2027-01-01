@@ -11,11 +11,11 @@ Keris Studio is not affiliated with or endorsed by ASUS.
 | Page | What it does |
 |---|---|
 | Overview | Switch onboard profile; connection, firmware, profile, battery, DPI stages, performance, lighting and button assignments (read only) |
-| Performance | Polling rate, debounce, lift-off distance, angle snapping, angle tuning |
+| Performance | Polling rate (up to 8000 Hz with a Polling Booster), debounce, lift-off distance, angle snapping, angle tuning |
 | DPI | DPI and color for each of the 4 stages (100 to 36000, steps of 50) |
 | Lighting | Effect, brightness, color |
 | Power | Sleep timer, low battery alert |
-| Logs | Timestamped reads, writes and errors |
+| Logs | Timestamped reads, writes and errors; copy diagnostics |
 | About | Version, project link, licenses |
 
 Buttons cannot be remapped.
@@ -28,12 +28,17 @@ Buttons cannot be remapped.
 
 **Apply** sends only what you changed and reads it back. **Save to mouse** stores the current settings in the mouse. **Refresh** reads the mouse again and discards unapplied edits.
 
-The write commands were captured from Armoury Crate, except debounce and profile switching, which follow [G-Helper](https://github.com/seerge/g-helper). The 2.4 GHz dongle (`1A68`) is untested. Use at your own risk.
+The write commands were captured from Armoury Crate, except debounce and profile switching, which follow [G-Helper](https://github.com/seerge/g-helper). The 2.4 GHz dongle (`1A68`), the Omni Receiver pairing check and Polling Booster support are untested. Use at your own risk.
 
 ## Troubleshooting
 
 - *No mouse or Omni Receiver found*: check the cable or dongle.
-- *Unexpected reply* or *Could not open the device*: move the mouse to wake it, close Armoury Crate and retry.
+- *No Keris AimPoint paired* or *Could not ask the Omni Receiver*: connect by cable, and include the diagnostics (Logs page) in an issue.
+- *No reply* or *Could not open the device*: move the mouse to wake it, close Armoury Crate and retry.
+
+## Firmware notes
+
+[docs/firmware.md](docs/firmware.md) is a static analysis of mouse firmware V03.00.09.
 
 ## Build
 

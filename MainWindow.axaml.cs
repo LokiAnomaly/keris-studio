@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -18,6 +19,7 @@ public partial class MainWindow : Window
     private readonly SemaphoreSlim _gate = new(1, 1); // one conversation with the mouse at a time
     private readonly List<(int Id, Func<int?> Get, Action<int> Set)> _fields = [];
     private ComboBox? _effect;
+    private Slider? _polling;
     private int[]? _shown; // the values the controls were filled from
     private int _profile = -1; // the active onboard profile at the last read
     private readonly ObservableCollection<string> _log = [];
@@ -58,7 +60,9 @@ public partial class MainWindow : Window
     {
         Steps(Group(Power), "Sleep after", Mouse.Idle, ("1 minute", 0), ("2 minutes", 1), ("3 minutes", 2), ("5 minutes", 3), ("10 minutes", 4), ("Never", 255));
         Steps(Group(Power), "Battery alert", Mouse.Alert, ("Never", 0), ("20%", 10), ("25%", 20), ("50%", 30));
-        Steps(Group(Performance), "Polling rate", Mouse.Polling, ("125 Hz", 0), ("250 Hz", 1), ("500 Hz", 2), ("1000 Hz", 3));
+        _polling = Steps(Group(Performance), "Polling rate", Mouse.Polling, ("125 Hz", 0), ("250 Hz", 1), ("500 Hz", 2), ("1000 Hz", 3),
+            ("2000 Hz", 4), ("4000 Hz", 5), ("8000 Hz", 6));
+        _polling.Maximum = 3; // higher with a Polling Booster
         Steps(Group(Performance), "Debounce", Mouse.Debounce, ("12 ms", 2), ("16 ms", 3), ("20 ms", 4), ("24 ms", 5), ("28 ms", 6), ("32 ms", 7));
         Choice(Group(Performance), "Lift-off distance", Mouse.LiftOff, ("Low", 0), ("High", 1));
         Choice(Group(Performance), "Angle snapping", Mouse.Snapping, ("Off", 0), ("On", 1));
@@ -110,7 +114,7 @@ public partial class MainWindow : Window
             v => { last = v; box.SelectedIndex = Array.FindIndex(options, o => o.Value == v); }));
     }
 
-    private void Steps(Panel page, string label, int id, params (string Name, int Value)[] options)
+    private Slider Steps(Panel page, string label, int id, params (string Name, int Value)[] options)
     {
         var current = options[0].Value;
         var text = new TextBlock { Width = 90, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Text = options[0].Name };
@@ -126,10 +130,11 @@ public partial class MainWindow : Window
         _fields.Add((id, () => current, v =>
         {
             var index = Array.FindIndex(options, o => o.Value == v);
-            if (index >= 0) { slider.Value = index; text.Text = options[index].Name; }
+            if (index >= 0 && index <= slider.Maximum) { slider.Value = index; text.Text = options[index].Name; }
             else text.Text = $"Unknown ({v})";
             current = v;
         }));
+        return slider;
     }
 
     private void Range(Panel page, string label, int id, int min, int max, int step)
@@ -248,6 +253,21 @@ public partial class MainWindow : Window
 
     private void OnClearLog(object? sender, RoutedEventArgs e) => _log.Clear();
 
+    private async void OnCopyDiagnostics(object? sender, RoutedEventArgs e)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var report = await Task.Run(Mouse.Diagnostics);
+            report += "Log:\n" + string.Join('\n', _log);
+            var clipboard = GetTopLevel(this)?.Clipboard ?? throw new InvalidOperationException("No clipboard.");
+            await clipboard.SetTextAsync(report);
+            Log("Diagnostics copied. Read them through before posting.");
+        }
+        catch (Exception ex) { Log($"Could not copy diagnostics: {ex.Message}"); }
+        finally { _gate.Release(); }
+    }
+
     private void Fill(int[] values)
     {
         _shown = values;
@@ -271,6 +291,7 @@ public partial class MainWindow : Window
             var reading = await Task.Run(Mouse.ReadAll);
             Cards.Children.Clear();
             foreach (var (title, lines) in reading.Sections) Cards.Children.Add(Card(title, lines));
+            _polling!.Maximum = reading.Booster ? 6 : 3;
             if (!Edited()) Fill(reading.Values);
             // keep a profile the user has picked but not switched to yet
             if (ProfileBox.SelectedIndex < 0 || ProfileBox.SelectedIndex == _profile)

@@ -115,8 +115,9 @@ public class KerisHid : IDisposable {
         Marshal.StructureToPtr(o, ov, false);
     }
 
-    // Writes one output report and returns the next input report (first byte = report ID).
-    public byte[] Transfer(byte[] outBuf, int timeoutMs) {
+    // Writes one output report and returns the first input report (first byte = report ID) that
+    // `match` accepts, or the next one if there is no `match`. Other reports are skipped.
+    public byte[] Transfer(byte[] outBuf, int timeoutMs, Func<byte[], bool> match = null) {
         if (outBuf.Length != OutLen) throw new ArgumentException("output buffer must be " + OutLen + " bytes");
         HidD_FlushQueue(h);                      // drop stale input reports
         IntPtr ev = CreateEvent(IntPtr.Zero, true, false, null);
@@ -136,19 +137,24 @@ public class KerisHid : IDisposable {
                 throw new TimeoutException("no acknowledgement of the write within " + timeoutMs + " ms");
             }
 
-            ResetEvent(ev);
-            FillOverlapped(ov, ev);
-            ok = ReadFile(h, rbuf, (uint)InLen, IntPtr.Zero, ov);
-            err = Marshal.GetLastWin32Error();
-            if (!ok && err != ERROR_IO_PENDING) throw new IOException("ReadFile failed, Win32 error " + err);
-            if (WaitForSingleObject(ev, (uint)timeoutMs) != 0) {
-                CancelIo(h); GetOverlappedResult(h, ov, out n, true);
-                throw new TimeoutException("no reply within " + timeoutMs + " ms");
+            System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+            while (true) {
+                int left = timeoutMs - (int)clock.ElapsedMilliseconds;
+                if (left <= 0) throw new TimeoutException("no matching reply within " + timeoutMs + " ms");
+                ResetEvent(ev);
+                FillOverlapped(ov, ev);
+                ok = ReadFile(h, rbuf, (uint)InLen, IntPtr.Zero, ov);
+                err = Marshal.GetLastWin32Error();
+                if (!ok && err != ERROR_IO_PENDING) throw new IOException("ReadFile failed, Win32 error " + err);
+                if (WaitForSingleObject(ev, (uint)left) != 0) {
+                    CancelIo(h); GetOverlappedResult(h, ov, out n, true);
+                    throw new TimeoutException("no matching reply within " + timeoutMs + " ms");
+                }
+                if (!GetOverlappedResult(h, ov, out n, false)) throw new IOException("GetOverlappedResult failed");
+                byte[] res = new byte[n];
+                Marshal.Copy(rbuf, res, 0, (int)n);
+                if (match == null || match(res)) return res;
             }
-            if (!GetOverlappedResult(h, ov, out n, false)) throw new IOException("GetOverlappedResult failed");
-            byte[] res = new byte[n];
-            Marshal.Copy(rbuf, res, 0, (int)n);
-            return res;
         } finally {
             Marshal.FreeHGlobal(wbuf); Marshal.FreeHGlobal(rbuf); Marshal.FreeHGlobal(ov); CloseHandle(ev);
         }
